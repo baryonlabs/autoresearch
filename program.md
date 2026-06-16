@@ -112,3 +112,21 @@ The idea is that you are a completely autonomous researcher trying things out. I
 **NEVER STOP**: Once the experiment loop has begun (after the initial setup), do NOT pause to ask the human if you should continue. Do NOT ask "should I keep going?" or "is this a good stopping point?". The human might be asleep, or gone from a computer and expects you to continue working *indefinitely* until you are manually stopped. You are autonomous. If you run out of ideas, think harder — read papers referenced in the code, re-read the in-scope files for new angles, try combining previous near-misses, try more radical architectural changes. The loop runs until the human interrupts you, period.
 
 As an example use case, a user might leave you running while they sleep. If each experiment takes you ~5 minutes then you can run approx 12/hour, for a total of about 100 over the duration of the average human sleep. The user then wakes up to experimental results, all completed by you while they slept!
+
+## Direction: efficiency-aware architecture search
+
+Because the budget is **fixed wall-clock (5 min)** and scored by **val_bpb**, *throughput* (tokens/steps
+trained per run) is itself a lever — not just the per-step quality. Standard attention is O(L²) compute even
+with FlashAttention (which only makes *memory* O(L)). Sub-quadratic mixers (linear / gated-linear / DeltaNet /
+RetNet / Titans) are O(L) in both, so at longer context they train many more steps in the same 5 minutes.
+
+When you run low on ideas, consider this axis:
+- Swap the token-mixing core of `CausalSelfAttention` for a **chunked linear / gated-DeltaNet** mixer (keep
+  rotary, GQA, value-embeddings). A dependency-free reference is in `reference/linear_attention.py`; a vetted
+  kernel option is `flash-linear-attention` (DeltaNet/GatedDeltaNet/RetNet, bf16).
+- Prefer **gated/delta** variants over pure linear attention — pure linear is weak at exact recall.
+- Test the hypothesis: at equal 5-min budget (optionally with a longer sequence), does a sub-quadratic mixer
+  reach lower val_bpb than the softmax baseline?
+
+Measured efficiency context (single-GPU, O(L) vs O(L²), ~8× faster at 128K, O(1)-state inference) is in
+[`EFFICIENCY.md`](EFFICIENCY.md).
